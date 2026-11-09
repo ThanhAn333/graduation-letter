@@ -1,0 +1,37 @@
+import { test, expect } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+
+for (const width of [375, 1440]) {
+  test(`portrait composition and accessible photo album at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 960 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.route('https://www.youtube.com/embed/**', route => route.fulfill({ contentType: 'text/html', body: '<p>Player fixture</p>' }))
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Đóng trình phát nhạc' }).click()
+    const portraits = page.locator('.portrait-photo')
+    await expect(portraits).toHaveCount(3)
+    await page.locator('.organizer-story').scrollIntoViewIfNeeded()
+    await page.evaluate(() => document.fonts.ready)
+    await expect.poll(() => page.locator('.portrait-image img').evaluateAll(images => images.every(img => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0))).toBe(true)
+    await page.locator('.portrait-image img').evaluateAll(images => Promise.all(images.map(img => (img as HTMLImageElement).decode())))
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `artifacts/portraits-${width}.png`, fullPage: false })
+    await portraits.first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Đóng ảnh', exact: true })).toBeFocused()
+    await expect(page.locator('.photo-viewer-controls')).toContainText('1 / 3')
+    await page.keyboard.press('ArrowRight')
+    await expect(page.locator('.photo-viewer-controls')).toContainText('2 / 3')
+    await page.getByRole('button', { name: 'Ảnh trước' }).click()
+    await expect(page.locator('.photo-viewer-controls')).toContainText('1 / 3')
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+    expect(results.violations.map(v => v.id)).toEqual([])
+    await page.screenshot({ path: `artifacts/portrait-viewer-${width}.png` })
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(portraits.first()).toBeFocused()
+    expect(await page.locator('body').evaluate(el => el.style.overflow)).not.toBe('hidden')
+    await page.locator('.memory-toggle').first().click()
+    await expect(page.locator('#memory-note-0')).toBeVisible()
+  })
+}
